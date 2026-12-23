@@ -116,25 +116,26 @@ h2{font-size:32px;margin-top:8px}
 </style>
 <section class="skarm" id="samling" hidden><h2>Samling</h2><h3>Klossmotiv</h3><div id="motiv"></div><h3>Troféer</h3><div id="troféer"></div><button class="glas" data-hem>⌂ Hem</button></section>
 <div class="ruta-over" id="vinst" hidden><div class="kort"><h3 id="rubrik"></h3><div id="stjarnor"></div><p id="omdome"></p><p id="nytt"></p><button class="stor" id="nasta">Nästa bana ▶</button><div class="rad"><button class="glas" id="igen">⟳ Spela igen</button><button class="glas" data-hem>⌂ Hem</button></div></div></div>
-<div class="ruta-over" id="guide" hidden><div class="kort"><h3>Så funkar det</h3><p>Svep åt ett håll. Alla klossar glider dit samtidigt.</p><p>Få varje färg att sitta ihop i en enda klump.</p><p>De lila stenarna sitter fast. Använd dem!</p><button class="stor" id="ok">Jag är med!</button></div></div>
+<div class="ruta-over" id="guide" hidden><div class="kort"><h3>Så funkar det</h3><p>Svep åt ett håll. Alla klossar glider dit samtidigt.</p><p>Få varje färg att sitta ihop i en enda klump.</p><p>De lila stenarna sitter fast. Använd dem!</p><p>Längre fram kommer honung och hål.</p><button class="stor" id="ok">Jag är med!</button></div></div>
 <script type="module">
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 const DIRS={L:[-1,0],R:[1,0],U:[0,-1],D:[0,1]};
 const NAMN={L:'← vänster',R:'→ höger',U:'↑ uppåt',D:'↓ nedåt'};
 function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
-function tilt(g,n,d){
-  const [dx,dy]=DIRS[d],a=g.split('');
-  for(let l=0;l<n;l++){
-    let ledig=0;
-    for(let k=0;k<n;k++){
-      const p=dx? l*n+(dx<0?k:n-1-k) : (dy<0?k:n-1-k)*n+l;
-      const q=dx? l*n+(dx<0?ledig:n-1-ledig) : (dy<0?ledig:n-1-ledig)*n+l;
-      const c=a[p];
-      if(c==='#') ledig=k+1;
-      else if(c!=='.'){a[p]='.';a[q]=c;ledig++}
-    }
-  }
-  return a.join('');
+// m: '~' honung (klossen stannar), 'o' hål (klossen ramlar ner)
+function glid(vagg,m,ps,d,n){
+  const [dx,dy]=DIRS[d],ny=ps.slice(),tagna=new Set(ps);let fall=-1;
+  [...ps.keys()].sort((a,b)=>((ps[b]%n)*dx+(ps[b]/n|0)*dy)-((ps[a]%n)*dx+(ps[a]/n|0)*dy)).forEach(i=>{
+    let p=ps[i];tagna.delete(p);
+    for(;;){const x=p%n+dx,y=(p/n|0)+dy,q=y*n+x;if(x<0||y<0||x>=n||y>=n||vagg[q]==='#'||tagna.has(q))break;p=q;
+      if(m[q]==='o'){fall=i;ny[i]=q;return}if(m[q]==='~')break}
+    ny[i]=p;tagna.add(p)});
+  return{ps:ny,fall};
+}
+function tilt(g,n,d,m=''){
+  const ps=[];for(let p=0;p<g.length;p++)if(g[p]!=='.'&&g[p]!=='#')ps.push(p);
+  const r=glid(g,m,ps,d,n);if(r.fall>=0)return null;
+  const a=g.split('');ps.forEach(p=>a[p]='.');r.ps.forEach((q,i)=>a[q]=g[ps[i]]);return a.join('');
 }
 function ihop(g,n,f){
   const start=g.indexOf(f);if(start<0)return true;
@@ -148,13 +149,13 @@ function ihop(g,n,f){
   return sett.size===tot;
 }
 const vunnet=(g,n)=>['a','b','c'].every(f=>ihop(g,n,f));
-function los(g,n){
+function los(g,n,m=''){
   if(vunnet(g,n))return [];
   const sett=new Set([g]);let ko=[[g,[]]];
   while(ko.length&&sett.size<20000){
     const ny=[];
     for(const [s,v] of ko)for(const d in DIRS){
-      const t=tilt(s,n,d);if(sett.has(t))continue;
+      const t=tilt(s,n,d,m);if(t===null||sett.has(t))continue;
       sett.add(t);const w=[...v,d];
       if(vunnet(t,n))return w;
       ny.push([t,w]);
@@ -164,6 +165,8 @@ function los(g,n){
   return null;
 }
 function recept(i){
+  if(i>40&&i<1e5){const t=((i-41)/10|0),typ=t===0?1:t===1?2:(i%3)+1;
+    return{n:i%2?5:6,antal:i%2?[3,2,2]:[3,3,2],vaggar:i%2?3:4,honung:typ&1?3:0,hal:typ&2?2:0,min:3,max:8}}
   if(i===1)return{n:4,antal:[2],vaggar:1,min:1,max:1};
   if(i<=3)return{n:4,antal:[2,2],vaggar:2,min:2,max:2};
   if(i<=8)return{n:5,antal:[3,2],vaggar:3,min:2,max:4};
@@ -176,16 +179,24 @@ function skapa(i){
   const r=recept(i),slump=rng(i*7919+13),n=r.n;
   let basta=null;
   for(let forsok=0;forsok<600;forsok++){
+    const mk=Array(n*n).fill('.');
     const a=Array(n*n).fill('.');
     const lagg=c=>{let p;do p=slump()*n*n|0;while(a[p]!=='.');a[p]=c};
     for(let v=0;v<r.vaggar;v++)lagg('#');
     r.antal.forEach((m,f)=>{for(let k=0;k<m;k++)lagg('abc'[f])});
+    for(const [antal,tecken] of [[r.honung||0,'~'],[r.hal||0,'o']])for(let k=0;k<antal;k++){let p;do p=slump()*n*n|0;while(a[p]!=='.'||mk[p]!=='.');mk[p]=tecken}
+    const m=r.honung||r.hal?mk.join(''):'';
     let g=a.join('');
-    g=tilt(g,n,'LRUD'[slump()*4|0]);
-    const v=los(g,n);
+    if([...m].some((c,p)=>c!=='.'&&g[p]!=='.'))continue;
+    g=tilt(g,n,'LRUD'[slump()*4|0],m);
+    if(g===null)continue;
+    const v=los(g,n,m);
     if(!v||!v.length)continue;
-    if(v.length>=r.min&&v.length<=r.max)return{g,n,bast:v.length};
-    if(!basta||Math.abs(v.length-r.min)<Math.abs(basta.bast-r.min))basta={g,n,bast:v.length};
+    // helst en bana där honung eller hål faktiskt påverkar lösningen
+    const inom=v.length>=r.min&&v.length<=r.max,paverkar=!m||String(los(g,n))!==String(v);
+    if(inom&&paverkar)return{g,n,m,bast:v.length};
+    const avstand=inom?0:Math.abs(v.length-r.min)+1;
+    if(!basta||avstand<basta.avstand)basta={g,n,m,bast:v.length,avstand};
   }
   return basta;
 }
@@ -290,6 +301,8 @@ function samling(){
 }
 function nyaTrofeer(){const ny=TROF.map((_,i)=>i).filter(i=>!trofHar.includes(i)&&TROF[i][3]());trofHar.push(...ny);spara('klumpa-trofeer',trofHar);return ny}
 
+GEO.pol=new THREE.CylinderGeometry(.42,.44,.05,28);GEO.hal=new THREE.CircleGeometry(.36,32);GEO.kant=new THREE.TorusGeometry(.37,.055,10,32);
+MAT.honung=mat({color:'#ffb21f',roughness:.12,emissive:'#5a3000'});MAT.hal=new THREE.MeshBasicMaterial({color:'#0b0408'});MAT.kant=mat({color:'#3a2014',roughness:.6});
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scen=new THREE.Scene(),kamera=new THREE.PerspectiveCamera(30,1,.1,60);
@@ -309,15 +322,17 @@ let delar=[],broar=new THREE.Group(),sidan=5,lut={x:0,z:0},fest=0;
 const pos=p=>[(p%sidan)-(sidan-1)/2,(p/sidan|0)-(sidan-1)/2];
 function varld(i){const v=VARLDAR[i];trabas.map=TEX[i][0];botten.map=TEX[i][1];trabas.needsUpdate=botten.needsUpdate=true;
   ['--t1','--t2','--t3'].forEach((n,k)=>document.body.style.setProperty(n,v[k+1]))}
-function bygg(g,n){
+function bygg(g,n,m=''){
   sidan=n;innehall.clear();broar=new THREE.Group();innehall.add(broar);delar=[];fest=0;
   innehall.scale.setScalar(5/n);
   [...g].forEach((c,p)=>{const [x,z]=pos(p);innehall.add(mesh(GEO.grop,grop,x,0,z,false));
+    if(m[p]==='~')innehall.add(mesh(GEO.pol,MAT.honung,x,.065,z,false));
+    if(m[p]==='o'){const h_=mesh(GEO.hal,MAT.hal,x,.05,z,false),k=mesh(GEO.kant,MAT.kant,x,.055,z,false);h_.rotation.x=k.rotation.x=-Math.PI/2;innehall.add(h_,k)}
     if(c==='#'){const s=mesh(GEO.sten,MAT.sten,x,.4,z);s.rotation.y=(p%5-2)*.03;innehall.add(s)}
     else if(c!=='.'){const o=new THREE.Group(),k=mesh(GEO.kloss,MAT[c],0,.33,0),d=mesh(GEO.dekal,DEK[c],0,.666,0,false);d.rotation.x=-Math.PI/2;o.add(k,d);o.position.set(x,0,z);innehall.add(o);
       delar.push({o,c,p,fran:o.position.clone(),till:o.position.clone(),t:1})}});
 }
-function flyttaTill(ps){ps.forEach((p,i)=>{const d=delar[i];if(d.p===p)return;d.p=p;const [x,z]=pos(p);d.fran.copy(d.o.position);d.till.set(x,0,z);d.t=0})}
+function flyttaTill(ps){ps.forEach((p,i)=>{const d=delar[i];d.sjunk=0;if(d.p===p)return;d.p=p;const [x,z]=pos(p);d.fran.copy(d.o.position);d.till.set(x,0,z);d.t=0})}
 function broa(g){
   broar.clear();
   delar.forEach(d=>{const n=sidan,[x,z]=pos(d.p);
@@ -334,7 +349,8 @@ function bild(nu){
     let y=0,s=1;
     if(fest){const a=(nu-fest)/1000-i*.07;if(a>0&&a<.6){y=Math.sin(a/.6*Math.PI)*.8;d.o.rotation.y=a/.6*Math.PI*2}else d.o.rotation.y=0}
     else if(d.t>.55&&d.t<1)s=1-.14*Math.sin((d.t-.55)/.45*Math.PI);
-    d.o.position.y=y;d.o.scale.set(2-s,s,2-s);
+    let liten=1;if(d.sjunk){const a=Math.min(1,Math.max(0,(nu-d.sjunk)/350));y=-.25*a;liten=1-.8*a}
+    d.o.position.y=y;d.o.scale.set((2-s)*liten,s*liten,(2-s)*liten);
   });
   broar.visible=!fest&&delar.every(d=>d.t>.85);
   bricka.rotation.x+=(lut.x-bricka.rotation.x)*.2;bricka.rotation.z+=(lut.z-bricka.rotation.z)*.2;
@@ -398,26 +414,25 @@ function rita(){
   if(par>hopslagna){ton(520,.2);ton(780,.26)}
   hopslagna=par;
 }
+function hjalptext(){const m=bana.m||'';return[m.includes('~')?'Honung: klossen fastnar där.':'',m.includes('o')?'Akta hålen!':''].join(' ').trim()}
 function spelaBana(sparat){
   visa('spel');bana=skapa(dagens?100000+dagnr(new Date()):niva);historik=[];drag=0;fardig=false;hopslagna=99;klossar=[];
   [...bana.g].forEach((c,p)=>{if(c!=='.'&&c!=='#')klossar.push({c,p})});
-  bygg(bana.g,bana.n);satt('brade');const v=((dagens?topp:niva)-1)/20|0;varld(v%4);$('varld').textContent=dagens?new Date().toLocaleDateString('sv-SE',{weekday:'long',day:'numeric',month:'long'}):VARLDAR[v%4][0];
+  bygg(bana.g,bana.n,bana.m);satt('brade');const v=((dagens?topp:niva)-1)/20|0;varld(v%4);$('varld').textContent=dagens?new Date().toLocaleDateString('sv-SE',{weekday:'long',day:'numeric',month:'long'}):VARLDAR[v%4][0];
   if(sparat&&sparat.pos){sparat.pos.forEach((p,i)=>klossar[i].p=p);historik=sparat.historik;drag=sparat.drag}
   $('niva').textContent=dagens?'Dagens bana':'Bana '+niva;
-  $('text').textContent=dagens?'':niva===1?'Svep så att klossarna möts.':niva===2?'Alla glider samtidigt. Varje färg ska sitta ihop.':'';
+  $('text').textContent=hjalptext()||(dagens?'':niva===1?'Svep så att klossarna möts.':niva===2?'Alla glider samtidigt. Varje färg ska sitta ihop.':'');
   rita();if(vunnet(gitter(),bana.n))vinst();
 }
 function flytta(d){
   if(skarm!=='spel'||fardig||!$('guide').hidden)return;
-  const [dx,dy]=DIRS[d],n=bana.n,fore=klossar.map(k=>k.p),tagna=new Set();
-  const ordning=[...klossar].sort((a,b)=>((b.p%n)*dx+(b.p/n|0)*dy)-((a.p%n)*dx+(a.p/n|0)*dy));
-  for(const k of ordning){
-    let x=k.p%n,y=k.p/n|0;
-    for(;;){const X=x+dx,Y=y+dy,q=Y*n+X;if(X<0||Y<0||X>=n||Y>=n||bana.g[q]==='#'||tagna.has(q))break;x=X;y=Y}
-    k.p=y*n+x;tagna.add(k.p);
-  }
-  if(klossar.every((k,i)=>k.p===fore[i]))return;
-  historik.push(fore);drag++;$('text').textContent='';ton(180,0,.1,'triangle');navigator.vibrate?.(12);luta(d);rita();
+  const n=bana.n,fore=klossar.map(k=>k.p),r=glid(bana.g,bana.m,fore,d,n);
+  if(r.ps.every((p,i)=>p===fore[i]))return;
+  navigator.vibrate?.(12);luta(d);ton(180,0,.1,'triangle');
+  if(r.fall>=0){fardig=true;flyttaTill(r.ps);broar.clear();delar[r.fall].sjunk=performance.now()+180;ton(140,.2,.35,'sawtooth');
+    $('text').textContent='Oj, ner i hålet! Prova ett annat håll.';const nu=bana;
+    setTimeout(()=>{if(bana!==nu||!fardig)return;fardig=false;rita()},1100);return}
+  r.ps.forEach((p,i)=>klossar[i].p=p);historik.push(fore);drag++;$('text').textContent='';rita();
   if(vunnet(gitter(),n))vinst();
 }
 function vinst(){
@@ -454,7 +469,7 @@ $('hjalp').onclick=()=>$('guide').hidden=false;$('ok').onclick=()=>$('guide').hi
 $('nasta').onclick=()=>{if(dagens){dagens=false;niva=topp}else niva++;spelaBana()};$('igen').onclick=()=>spelaBana();
 $('angra').onclick=()=>{if(fardig)return;const f=historik.pop();if(!f)return;f.forEach((p,i)=>klossar[i].p=p);drag++;$('text').textContent='';hopslagna=99;rita()};
 $('om').onclick=()=>spelaBana();
-$('tips').onclick=()=>{if(fardig)return;const v=los(gitter(),bana.n);$('text').textContent=v&&v.length?'Prova att svepa '+NAMN[v[0]]:'Härifrån går det inte. Ångra eller börja om.';
+$('tips').onclick=()=>{if(fardig)return;const v=los(gitter(),bana.n,bana.m);$('text').textContent=v&&v.length?'Prova att svepa '+NAMN[v[0]]:'Härifrån går det inte. Ångra eller börja om.';
   if(v&&v.length){const p=$('pil'),[x,y]=DIRS[v[0]];p.textContent={L:'←',R:'→',U:'↑',D:'↓'}[v[0]];p.style.setProperty('--x',x*60+'px');p.style.setProperty('--y',y*60+'px');p.classList.remove('pa');void p.offsetWidth;p.classList.add('pa')}};
 let s=null;const br=$('spel');
 br.onpointerdown=e=>{if(!e.target.closest('button'))s=[e.clientX,e.clientY]};
@@ -467,6 +482,7 @@ requestAnimationFrame(bild);
 window.claude?.hot?.snapshot(()=>({skarm,niva,dagens,pos:klossar?.map(k=>k.p),historik,drag}));
 window.claude?.hot?.ready?window.claude.hot.ready(starta):starta(window.claude?.hot?.data);
 }
+if('serviceWorker' in navigator)try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 </script>
 </body>
 </html>
